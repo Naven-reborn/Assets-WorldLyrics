@@ -261,7 +261,7 @@ namespace WorldLyrics
             P("LyrBReq", AnimatorControllerParameterType.Bool); P("LyrBOut", AnimatorControllerParameterType.Bool); P("LyrMode", AnimatorControllerParameterType.Bool);
             P("LyrSpd", AnimatorControllerParameterType.Float, 1); P("LyrSpdB", AnimatorControllerParameterType.Float, 1);
             P("LyrWorld", AnimatorControllerParameterType.Bool, 1); P("LyrWall", AnimatorControllerParameterType.Bool);
-            P("LyrLit", AnimatorControllerParameterType.Float, 0.5f);
+            P("LyrLit", AnimatorControllerParameterType.Float, 0.5f); P("LyrOne", AnimatorControllerParameterType.Float, 1);
             P("LyrWNew", AnimatorControllerParameterType.Int, -1); P("LyrWNext", AnimatorControllerParameterType.Int);
             for (int k = 0; k < S; k++)
             {
@@ -312,8 +312,8 @@ namespace WorldLyrics
             {
                 var t = a.AddTransition(b); t.duration = 0; t.hasExitTime = exit >= 0; if (exit >= 0) t.exitTime = exit; return t;
             }
-            VRCAvatarParameterDriver.Parameter In255(string src, string dst) => new VRCAvatarParameterDriver.Parameter
-            { type = VRC_AvatarParameterDriver.ChangeType.Copy, source = src, name = dst, convertRange = true, sourceMin = 0, sourceMax = 255, destMin = 0, destMax = 1 };
+            VRCAvatarParameterDriver.Parameter ByteIn(string src, string dst) => new VRCAvatarParameterDriver.Parameter
+            { type = VRC_AvatarParameterDriver.ChangeType.Copy, source = src, name = dst, convertRange = true, sourceMin = 0, sourceMax = 255, destMin = 1 / 256f, destMax = 1 };
             VRCAvatarParameterDriver.Parameter Speed(string dst) => new VRCAvatarParameterDriver.Parameter
             { type = VRC_AvatarParameterDriver.ChangeType.Copy, source = "LyrH0", name = dst, convertRange = true, sourceMin = 0, sourceMax = 255, destMin = 1, destMax = 1 + 255 / 32f };
             VRCAvatarParameterDriver.Parameter Cp(string src, string dst) => new VRCAvatarParameterDriver.Parameter { type = VRC_AvatarParameterDriver.ChangeType.Copy, source = src, name = dst };
@@ -347,14 +347,14 @@ namespace WorldLyrics
                 for (int j = 0; j < K && g * K + j < N; j++)
                 {
                     int slot = g * K + j;
-                    px.Add(In255("LyrH" + j, "LyrXH" + slot)); px.Add(In255("LyrL" + j, "LyrXL" + slot));
-                    py.Add(In255("LyrH" + j, "LyrYH" + slot)); py.Add(In255("LyrL" + j, "LyrYL" + slot));
+                    px.Add(ByteIn("LyrH" + j, "LyrXH" + slot)); px.Add(ByteIn("LyrL" + j, "LyrXL" + slot));
+                    py.Add(ByteIn("LyrH" + j, "LyrYH" + slot)); py.Add(ByteIn("LyrL" + j, "LyrYL" + slot));
                 }
                 writes.Add((PtrX + g, "X" + g, px));
                 writes.Add((PtrY + g, "Y" + g, py));
             }
-            writes.Add((PtrLenX, "LenX", new[] { In255("LyrL0", "LyrXN") }));
-            writes.Add((PtrLenY, "LenY", new[] { In255("LyrL0", "LyrYN") }));
+            writes.Add((PtrLenX, "LenX", new[] { ByteIn("LyrL0", "LyrXN") }));
+            writes.Add((PtrLenY, "LenY", new[] { ByteIn("LyrL0", "LyrYN") }));
             writes.Add((PtrRoll, "Roll", CopyBuf("X", "PX").Concat(new[] { SetP("LyrReq", 1), Speed("LyrSpd") })));
             writes.Add((PtrTrans, "Trans", CopyBuf("X", "PX").Concat(new[] { SetP("LyrReq", 2), SetP("LyrBOut", 1), Speed("LyrSpd"), Speed("LyrSpdB") })));
             writes.Add((PtrHide, "Hide", new[] { SetP("LyrReq", 3), SetP("LyrBOut", 1), Speed("LyrSpd"), Speed("LyrSpdB") }));
@@ -380,7 +380,7 @@ namespace WorldLyrics
             var holdS = St(ssm, "Hold", C("Hold", ("_Reveal", 1, 1, 0)), 450, 400);
             var nextSlot = new[] { Cp("LyrWNext", "LyrWNew"), AddP("LyrWNext", 1) };
             Drive(roll, CopyBuf("A", "B").Concat(CopyBuf("C", "A")).Concat(CopyBuf("PX", "C")).Concat(new[] { SetP("LyrMode", 0), SetP("LyrReq", 0) }).Concat(nextSlot));
-            Drive(trans, CopyBuf("PX", "A").Concat(new[] { SetP("LyrCN", 0), SetP("LyrMode", 1), SetP("LyrReq", 0) }).Concat(nextSlot));
+            Drive(trans, CopyBuf("PX", "A").Concat(new[] { SetP("LyrCN", 1 / 256f), SetP("LyrMode", 1), SetP("LyrReq", 0) }).Concat(nextSlot));
             Drive(clear, new[] { SetP("LyrReq", 0), SetP("LyrWNew", -1) });
             foreach (var (req, to) in new[] { (1, roll), (2, trans), (3, clear) })
             {
@@ -488,8 +488,12 @@ namespace WorldLyrics
             var gbt = new BlendTree { name = "Glyphs", blendType = BlendTreeType.Direct, hideFlags = HideFlags.HideInHierarchy };
             AssetDatabase.AddObjectToAsset(gbt, fx);
             var kids = new List<ChildMotion>();
-            void Kid(string param, string prop, float full = 255) =>
+            var zeros = new List<(string prop, float v0, float v1, float len)>();
+            void Kid(string param, string prop, float full = 256)
+            {
+                zeros.Add((prop, 0, 0, 0));
                 kids.Add(new ChildMotion { motion = C("G " + prop, (prop, full, full, 0)), directBlendParameter = param, timeScale = 1 });
+            }
             foreach (var (buf, pre, len) in new[] { ("B", "_T", "_TN"), ("W0", "_W0", "_W0N"), ("W1", "_W1", "_W1N"), ("W2", "_W2", "_W2N"), ("W3", "_W3", "_W3N") })
             {
                 for (int i = 0; i < N; i++) { Kid("Lyr" + buf + "H" + i, pre + "H" + i); Kid("Lyr" + buf + "L" + i, pre + "L" + i); }
@@ -497,6 +501,7 @@ namespace WorldLyrics
             }
             for (int k = 0; k < S; k++)
                 foreach (var h in new[] { "H1L", "H1R", "H2L", "H2R" }) Kid("LyrW" + k + h, "_W" + h + "." + Comp[k], 1);
+            kids.Add(new ChildMotion { motion = C("G Zero", zeros.ToArray()), directBlendParameter = "LyrOne", timeScale = 1 });
             gbt.children = kids.ToArray();
             gsm.defaultState = St(gsm, "Glyphs", gbt, 300, 0);
 
